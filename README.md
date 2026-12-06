@@ -1,8 +1,20 @@
-# NA6D Flash
+# WG5EEK AIOC & OpenTNC Web Flasher
 
-NA6D's flasher for the [AIOC](https://github.com/skuep/AIOC)
+Independent MIT-licensed fork of [NA6D Flash](https://github.com/legonigel/na6d-flash).
 
-This page is served at flash.na6d.com and acts as NA6D's site to help users of the AIOC flash their AIOCs and edit HID settings, similar to DFU util and [aioc-util](https://github.com/hrafnkelle/aioc-util)
+Web flasher (after GitHub Pages deployment): https://mjwgeek.github.io/na6d-flash/
+
+- Supports native AIOC 1209:7388 and CM108 emulation 0D8C:000C.
+- Requires the AIOC six-byte feature report and valid magic before configuration writes.
+- Supports AIOC DFU runtime interface 6 and STM32 bootloader.
+- Keeps the original AIOC and OpenTNC firmware downloads and test interface.
+- No upstream analytics scripts or cookie consent tracking.
+
+CM108 support is pending physical hardware testing. Windows may require WinUSB for DFU runtime interface 6 or STM32 BOOTLOADER; never replace the audio, HID, or serial drivers with WinUSB. If HID feature reports fail, use the displayed report diagnostics rather than reflashing blindly.
+
+## Build / deployment
+
+Run `npm ci` and `npm run build`. The static website is generated in `dist/`. GitHub Pages should use GitHub Actions as its source.
 
 ## Open Source Attributions and Licenses
 

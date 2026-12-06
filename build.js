@@ -185,6 +185,9 @@ async function runBuild() {
     logLevel: 'info',
   });
 
+  fs.copyFileSync('LICENSE', path.join('dist', 'LICENSE'));
+  fs.writeFileSync(path.join('dist', '.nojekyll'), '');
+
   // 4. Generate sitemap.xml and robots.txt
   generateSitemapAndRobots();
 
@@ -237,7 +240,7 @@ async function runBuild() {
 }
 
 function generateSitemapAndRobots() {
-  const baseUrl = 'https://flash.na6d.com';
+  const baseUrl = 'https://mjwgeek.github.io/na6d-flash';
   const distDir = 'dist';
 
   if (!fs.existsSync(distDir)) {
@@ -256,7 +259,7 @@ function generateSitemapAndRobots() {
     const lastmod = stats.mtime.toISOString().split('T')[0];
 
     // Map filename to clean URL path matching Cloudflare Static Assets html_handling
-    const urlPath = file === 'index.html' ? '/' : '/' + file.replace(/\.html$/, '');
+    const urlPath = file === 'index.html' ? '/' : '/' + file;
 
     const url = `${baseUrl}${urlPath}`;
     const priority = file === 'index.html' ? '1.0' : '0.8';
