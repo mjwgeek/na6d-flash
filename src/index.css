@@ -821,6 +821,8 @@ progress::-moz-progress-bar {
 
 /* Alert Box Notification System */
 .alert-box {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   padding: 1.25rem;
   border: var(--border-width-thin) solid var(--color-charcoal);
   margin-top: 1rem;

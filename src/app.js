@@ -449,9 +449,8 @@ function log(type, msg, module = null) {
     currentFlashPhase = 'backup';
   }
 
-  // Strip HTML tags for developer console logs
-  const plainTextMsg = msg.replace(/<[^>]*>/g, '');
-  const consoleMsg = `[${time}] [${targetModule.toUpperCase()}] ${plainTextMsg}`;
+  // Status messages are plain text, including device names and error strings.
+  const consoleMsg = `[${time}] [${targetModule.toUpperCase()}] ${msg}`;
 
   if (type === 'error') {
     console.error(consoleMsg);
@@ -1295,34 +1294,22 @@ async function connectDFU(isAutoRetry = false) {
       );
     } catch (error) {
       if (error.message.includes('Timeout opening USB device')) {
-        let warningHtml = '';
-        if (isAiocId(selected_device.device_)) {
-          warningHtml = `
-                        <strong>Windows Driver Issue Detected</strong>
-                        <p>Your AIOC is in normal mode, but the browser is blocked trying to access its firmware update interface (Interface 6).</p>
-                        <p style="margin-top: 0.5rem;"><strong>To fix this:</strong></p>
-                        <ul>
-                            <li>Open <a href="https://zadig.akeo.ie" target="_blank" rel="noopener">Zadig</a>, select <em>Options > List All Devices</em>, select <strong>AIOC DFU Runtime (Interface 6)</strong>, and install/replace the driver with <strong>WinUSB</strong>.</li>
-                            <li><strong>Alternative:</strong> Bypass the normal-mode driver block by manually entering update mode: unplug the USB cable, short the two hardware DFU pins (labeled <strong>BOOT</strong>, which are the two outermost pins), and plug the USB cable back in (the green LED will remain off in DFU mode, whereas it is dim green in normal mode).</li>
-                        </ul>
-                        <div style="margin-top: 0.75rem; border-top: 1px dashed rgba(239, 68, 68, 0.3); padding-top: 0.5rem;">
-                            ℹ️ <strong>If your device becomes unresponsive or stuck:</strong> Simply unplug the USB cable and plug it back in to reboot back to normal operation.
-                        </div>
-                    `;
-        } else {
-          warningHtml = `
-                        <strong>Windows Driver Issue Detected</strong>
-                        <p>Your AIOC is in firmware update mode, but Windows does not have the WinUSB driver installed for it.</p>
-                        <p style="margin-top: 0.5rem;"><strong>To fix this:</strong></p>
-                        <ul>
-                            <li>Open <a href="https://zadig.akeo.ie" target="_blank" rel="noopener">Zadig</a>, select <em>Options > List All Devices</em>, select <strong>STM32 BOOTLOADER</strong>, and install/replace driver with <strong>WinUSB</strong>.</li>
-                        </ul>
-                        <div style="margin-top: 0.75rem; border-top: 1px dashed rgba(239, 68, 68, 0.3); padding-top: 0.5rem;">
-                            ℹ️ <strong>To exit update mode at any time:</strong> Simply unplug the USB cable and plug it back in to reboot back to normal operation.
-                        </div>
-                    `;
-        }
-        log('error', warningHtml, 'dfu');
+        const warning = isAiocId(selected_device.device_)
+          ? [
+              'Windows driver issue detected.',
+              'The browser cannot access AIOC DFU Runtime (Interface 6).',
+              'Open Zadig (https://zadig.akeo.ie/), select Options > List All Devices, select AIOC DFU Runtime (Interface 6), and install WinUSB.',
+              'Alternatively, unplug the AIOC, short the two BOOT pins, and reconnect USB to enter update mode manually.',
+              'Do not replace the audio, HID, serial, or composite device drivers.',
+              'To return to normal operation, unplug and reconnect without shorting the BOOT pins.',
+            ].join('\n\n')
+          : [
+              'Windows driver issue detected.',
+              'The browser cannot access STM32 BOOTLOADER in firmware update mode.',
+              'Open Zadig (https://zadig.akeo.ie/), select Options > List All Devices, select STM32 BOOTLOADER (0483:DF11), and install WinUSB.',
+              'To exit update mode, unplug and reconnect the AIOC normally.',
+            ].join('\n\n');
+        log('error', warning, 'dfu');
       } else {
         logError(`DFU Connection failed: ${error.message}`, 'dfu');
       }
@@ -1637,8 +1624,7 @@ async function startDownload() {
       await disconnectDFU(true);
     }
 
-    const successMsg = `<strong>Success!</strong> Your AIOC is ready for action. Need a 3D-printed case or an extension cable to finish your HT setup? Browse <a href="https://na6d.com/collections/accessories" target="_blank" rel="noopener noreferrer">NA6D Accessories</a>.`;
-    logSuccess(successMsg, 'dfu');
+    logSuccess('Success! Firmware written to the AIOC. Reconnect normally to use the device.', 'dfu');
   } catch (err) {
     logError(`Error during download: ${err}`);
     trackException(err, { module: 'dfu', action: 'flash', firmware_version: firmwareName });
