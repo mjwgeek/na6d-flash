@@ -1356,6 +1356,18 @@ async function connectDFU(isAutoRetry = false) {
             document.querySelector('#dfu-start-addr').value =
               '0x' + firstWritable.start.toString(16);
             logInfo(`Default DfuSe write segment: ${hex32(firstWritable.start)}`);
+            // Default to the complete contiguous readable flash region, not a fixed 128 KiB.
+            let readableEnd = firstWritable.start;
+            for (const segment of [...dfuDevice.memoryInfo.segments].sort((a, b) => a.start - b.start)) {
+              if (segment.end <= readableEnd) continue;
+              if (!segment.readable || segment.start > readableEnd) break;
+              readableEnd = segment.end;
+            }
+            const backupSize = readableEnd - firstWritable.start;
+            if (backupSize > 0) {
+              document.querySelector('#dfu-upload-size').value = backupSize;
+              logInfo(`Default backup size: ${backupSize} bytes (contiguous readable flash)`);
+            }
           }
         }
       } else {
@@ -1669,8 +1681,13 @@ async function startUpload() {
     const blob = await dfuDevice.do_upload(dfuTransferSize, maxSize);
     const duration = ((performance.now() - startTime) / 1000).toFixed(1);
 
-    logSuccess(`Upload completed in ${duration} seconds.`);
-    saveAs(blob, 'aioc_firmware_backup.bin');
+    if (blob.size !== maxSize) {
+      logWarning(`Partial backup: received ${blob.size} of ${maxSize} requested bytes.`);
+      saveAs(blob, 'aioc_firmware_backup_partial.bin');
+    } else {
+      logSuccess(`Upload completed in ${duration} seconds: ${blob.size} bytes.`);
+      saveAs(blob, 'aioc_firmware_backup.bin');
+    }
     trackPostHog('backup_firmware_success', {
       duration_seconds: parseFloat(duration),
       file_size: blob.size,
