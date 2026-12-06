@@ -671,27 +671,38 @@ function configurationReports(collections) {
 }
 
 async function verifiedAiocHid(devices) {
+  const diagnostics = [];
   for (const device of devices.filter(isAiocId)) {
     const reports = configurationReports(device.collections);
-    logInfo(`HID candidate: ${device.productName} (${hex16(device.vendorId)}:${hex16(device.productId)}); feature reports: ${reports.map((r) => `ID ${r.reportId}: ${featureReportBits(r)} bits`).join(', ') || 'none'}`);
-    if (!reports.some((r) => r.reportId === 0 && featureReportBits(r) === 48)) continue;
+    const label = `${device.productName} (${hex16(device.vendorId)}:${hex16(device.productId)})`;
+    const sizes = reports.map((r) => `ID ${r.reportId}: ${featureReportBits(r)} bits`).join(', ') || 'none';
+    logInfo(`HID candidate: ${label}; feature reports: ${sizes}`, 'hid');
+    // Windows reconstructs HID descriptors. Do not require an exact reported bit count
+    // for an AIOC-named device; still require its magic before any settings writes.
+    const namedAioc = /AIOC|All[- ]In[- ]One[- ]Cable/i.test(device.productName || '');
+    const nativeId = matchesUsbId(device, aiocUsbIds[0]);
+    const exactReport = reports.some((r) => r.reportId === 0 && featureReportBits(r) === 48);
+    if (!exactReport && !namedAioc && !nativeId) {
+      diagnostics.push(`${label}: skipped (feature reports: ${sizes})`);
+      continue;
+    }
     let verified = false;
     try {
       if (!device.opened) await device.open();
       const magic = await readRegister(device, Register.MAGIC);
       if (magic !== 0x434f4941) {
-        logWarning(`Rejected HID candidate: incorrect AIOC magic (${hex32(magic)}).`);
+        diagnostics.push(`${label}: incorrect magic ${hex32(magic)}`);
         continue;
       }
       verified = true;
       return device;
     } catch (err) {
-      logWarning(`AIOC HID probe failed: ${err.message}`);
+      diagnostics.push(`${label}: ${err.name}: ${err.message} (feature reports: ${sizes})`);
     } finally {
       if (!verified && device.opened) await device.close().catch(() => {});
     }
   }
-  return null;
+  throw new HidDeviceError(diagnostics.join(' | ') || 'No supported AIOC HID device selected');
 }
 
 async function connectHID() {
@@ -713,9 +724,6 @@ async function connectHID() {
     }
 
     hidDevice = await verifiedAiocHid(devices);
-    if (!hidDevice) {
-      throw new HidDeviceError('No verified AIOC configuration interface. Check the feature report diagnostics; if Windows cannot access HID, try DFU Runtime or manual BOOT mode.');
-    }
     logSuccess(`Verified AIOC HID: ${hidDevice.productName}`);
 
     document.querySelector('#hid-status').textContent = 'Connected';
