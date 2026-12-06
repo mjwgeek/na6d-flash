@@ -1244,43 +1244,6 @@ async function loadServerFirmware(url) {
   }
 }
 
-async function trySoftwareRebootToDFU() {
-  try {
-    logInfo('Checking if AIOC is connected in normal configuration mode...');
-
-    // Check if we already have an active HID connection
-    if (hidDevice && hidDevice.opened) {
-      logInfo('Active configuration connection found. Sending reboot command...');
-      await sendHIDFeature(hidDevice, Command.REBOOT, 0, 0);
-      logSuccess('Reboot command sent. Waiting for DFU bootloader...');
-      disconnectHID();
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      return true;
-    }
-
-    const hid_devices = await navigator.hid.getDevices();
-    const aioc_hid = await verifiedAiocHid(hid_devices);
-
-    if (aioc_hid) {
-      logInfo(
-        'Found paired AIOC in configuration mode. Attempting automatic reboot to DFU bootloader...'
-      );
-      if (!aioc_hid.opened) {
-        await aioc_hid.open();
-      }
-      await sendHIDFeature(aioc_hid, Command.REBOOT, 0, 0);
-      logSuccess('Reboot command sent to AIOC. Waiting for DFU bootloader to enumerate...');
-      await aioc_hid.close();
-
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      return true;
-    }
-  } catch (err) {
-    logWarning(`Software reboot attempt failed: ${err.message}`);
-  }
-  return false;
-}
-
 async function connectDFU(isAutoRetry = false) {
   disconnectHID(); // Prevent concurrent USB access conflicts
   const btn = document.querySelector('#btn-connect-dfu');
@@ -1294,22 +1257,13 @@ async function connectDFU(isAutoRetry = false) {
     let dfu_devices = await dfu.findAllDfuInterfaces();
 
     // Match STM32 bootloader and verified AIOC runtime interfaces in either USB identity.
-    dfu_devices = dfu_devices.filter((d) => isAiocDfuInterface(d.device_, d.settings));
-
-    if (dfu_devices.length === 0) {
-      const rebooted = await trySoftwareRebootToDFU();
-      if (rebooted) {
-        logInfo('Scanning again for DFU bootloader...');
-        dfu_devices = await dfu.findAllDfuInterfaces();
-        dfu_devices = dfu_devices.filter((d) => isAiocDfuInterface(d.device_, d.settings));
-      }
-    }
+    dfu_devices = dfu_devices.filter((d) => isAiocDfuInterface(d.device_, d.settings) && (!isAutoRetry || matchesUsbId(d.device_, aiocBootId)));
 
     let selected_device = null;
     if (dfu_devices.length === 0) {
       logInfo('No active DFU device found. Requesting USB DFU device from user...');
       const rawUsbDevice = await navigator.usb.requestDevice({
-        filters: [aiocBootId, ...aiocUsbIds],
+        filters: isAutoRetry ? [aiocBootId] : [aiocBootId, ...aiocUsbIds],
       });
       const interfaces = dfu.findDeviceDfuInterfaces(rawUsbDevice).filter((settings) => isAiocDfuInterface(rawUsbDevice, settings));
       if (interfaces.length === 0) {
@@ -1442,13 +1396,24 @@ async function connectDFU(isAutoRetry = false) {
 
       dfuDevice = null;
 
-      // Wait 2.5 seconds for reboot and USB enumeration
+      // The STM32 bootloader has its own USB identity and browser permission.
+      // A fresh click is required to open the chooser if it has not been paired.
       logInfo('Waiting for DFU bootloader to enumerate...');
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-
-      // Re-trigger connection!
-      if (btn) btn.disabled = false;
-      await connectDFU(true);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const devices = await dfu.findAllDfuInterfaces();
+        if (devices.some((d) => matchesUsbId(d.device_, aiocBootId) &&
+          isAiocDfuInterface(d.device_, d.settings))) {
+          await connectDFU(true);
+          return;
+        }
+      }
+      logWarning('Bootloader is not visible to this browser yet. Click Connect AIOC for Update again and select STM32 BOOTLOADER (0483:DF11). On Windows, install WinUSB for STM32 BOOTLOADER if it is missing from the picker. No firmware has been written.');
+      document.querySelector('#dfu-status').textContent = 'Reconnect bootloader';
+      if (btn) {
+        btn.textContent = 'Connect AIOC for Update';
+        btn.disabled = false;
+      }
       return;
     }
 
@@ -1491,7 +1456,7 @@ async function connectDFU(isAutoRetry = false) {
       err.name === 'NotFoundError' &&
       (err.message.includes('No device selected') || err.message.includes('requestDevice'));
     if (isUserCancel) {
-      logWarning('No device selected.');
+      logWarning('No DFU device selected or visible. In normal mode, install WinUSB for AIOC DFU Runtime (interface 6); in bootloader mode, install WinUSB for STM32 BOOTLOADER.');
     } else {
       if (!err.message.includes('Timeout opening USB device')) {
         logError(`DFU Connection failed: ${err.message}`);
