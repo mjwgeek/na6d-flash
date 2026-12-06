@@ -639,6 +639,61 @@ async function writeRegister(device, address, value) {
   await sendHIDFeature(device, Command.WRITESTROBE, address, value);
 }
 
+// The AIOC firmware retains its six-byte HID feature report when USB IDs are overridden.
+const aiocUsbIds = [
+  { vendorId: 0x1209, productId: 0x7388 },
+  { vendorId: 0x0d8c, productId: 0x000c },
+];
+const aiocBootId = { vendorId: 0x0483, productId: 0xdf11 };
+const matchesUsbId = (device, id) => device.vendorId === id.vendorId && device.productId === id.productId;
+const isAiocId = (device) => aiocUsbIds.some((id) => matchesUsbId(device, id));
+
+function isAiocDfuInterface(device, settings) {
+  const protocol = settings.alternate.interfaceProtocol;
+  if (matchesUsbId(device, aiocBootId)) return protocol === 2;
+  if (!isAiocId(device) || protocol !== 1 || settings.interface.interfaceNumber !== 6) return false;
+  // Never detach an unrelated device just because it has the CM108 ID.
+  if (matchesUsbId(device, aiocUsbIds[1])) {
+    return device.productName === 'All-In-One-Cable' ||
+      device.manufacturerName === 'AIOC' || settings.name === 'AIOC DFU Runtime';
+  }
+  return true;
+}
+
+function featureReportBits(report) {
+  return (report.items || []).reduce((bits, item) => bits + item.reportSize * item.reportCount, 0);
+}
+
+function configurationReports(collections) {
+  return (collections || []).flatMap((c) => [
+    ...(c.featureReports || []), ...configurationReports(c.children),
+  ]);
+}
+
+async function verifiedAiocHid(devices) {
+  for (const device of devices.filter(isAiocId)) {
+    const reports = configurationReports(device.collections);
+    logInfo(`HID candidate: ${device.productName} (${hex16(device.vendorId)}:${hex16(device.productId)}); feature reports: ${reports.map((r) => `ID ${r.reportId}: ${featureReportBits(r)} bits`).join(', ') || 'none'}`);
+    if (!reports.some((r) => r.reportId === 0 && featureReportBits(r) === 48)) continue;
+    let verified = false;
+    try {
+      if (!device.opened) await device.open();
+      const magic = await readRegister(device, Register.MAGIC);
+      if (magic !== 0x434f4941) {
+        logWarning(`Rejected HID candidate: incorrect AIOC magic (${hex32(magic)}).`);
+        continue;
+      }
+      verified = true;
+      return device;
+    } catch (err) {
+      logWarning(`AIOC HID probe failed: ${err.message}`);
+    } finally {
+      if (!verified && device.opened) await device.close().catch(() => {});
+    }
+  }
+  return null;
+}
+
 async function connectHID() {
   disconnectDFU(); // Prevent concurrent USB access
   const btn = document.querySelector('#btn-connect-hid');
@@ -648,7 +703,7 @@ async function connectHID() {
     trackPostHog('connect_device_attempt', { mode: 'hid' });
     trackGA('connect_hid_attempt');
     const devices = await navigator.hid.requestDevice({
-      filters: [{ vendorId: 0x1209, productId: 0x7388 }],
+      filters: aiocUsbIds,
     });
 
     if (devices.length === 0) {
@@ -657,49 +712,11 @@ async function connectHID() {
       return;
     }
 
-    hidDevice = devices[0];
-    await hidDevice.open();
-    logSuccess(`Connected to HID: ${hidDevice.productName}`);
-
-    // Validate if this interface supports feature reports (i.e. is the AIOC configuration interface)
-    const hasFeatureReports =
-      hidDevice.collections &&
-      hidDevice.collections.some((c) => c.featureReports && c.featureReports.length > 0);
-
-    if (!hasFeatureReports) {
-      const warningHtml = `
-                <strong>Connection failed: Selected interface does not support configuration.</strong>
-                <p style="margin-top: 0.5rem;">To resolve this:</p>
-                <ul>
-                    <li>If your device is running firmware v1.3.0 or later, make sure to select the <strong>"AIOC HID"</strong> interface in the browser prompt (not "CM108").</li>
-                    <li>If "AIOC HID" is not visible or you are on firmware v1.2.0 or older, please upgrade your AIOC firmware to v1.3.0+ using the <strong>Update Firmware</strong> tab.</li>
-                </ul>
-            `;
-      log('error', warningHtml, 'hid');
-      trackException(new Error('Selected HID interface does not support configuration'), {
-        module: 'hid',
-        action: 'connect_hid',
-      });
-      await hidDevice.close();
-      hidDevice = null;
-      if (btn) btn.disabled = false;
-      return;
+    hidDevice = await verifiedAiocHid(devices);
+    if (!hidDevice) {
+      throw new HidDeviceError('No verified AIOC configuration interface. Check the feature report diagnostics; if Windows cannot access HID, try DFU Runtime or manual BOOT mode.');
     }
-
-    // Check magic register
-    const magicVal = await readRegister(hidDevice, Register.MAGIC);
-    const magicStr = String.fromCharCode(
-      magicVal & 0xff,
-      (magicVal >> 8) & 0xff,
-      (magicVal >> 16) & 0xff,
-      (magicVal >> 24) & 0xff
-    );
-
-    logInfo(`Device Magic: "${magicStr}" (${hex32(magicVal)})`);
-    if (magicStr !== 'AIOC') {
-      logWarning("Device magic does not match 'AIOC'. Settings might not behave correctly.");
-      trackPostHog('device_magic_mismatch', { magic: magicStr });
-    }
+    logSuccess(`Verified AIOC HID: ${hidDevice.productName}`);
 
     document.querySelector('#hid-status').textContent = 'Connected';
     document.querySelector('#hid-status').className = 'status-pill status-connected';
@@ -1242,7 +1259,7 @@ async function trySoftwareRebootToDFU() {
     }
 
     const hid_devices = await navigator.hid.getDevices();
-    const aioc_hid = hid_devices.find((d) => d.vendorId === 0x1209 && d.productId === 0x7388);
+    const aioc_hid = await verifiedAiocHid(hid_devices);
 
     if (aioc_hid) {
       logInfo(
@@ -1276,23 +1293,15 @@ async function connectDFU(isAutoRetry = false) {
     }
     let dfu_devices = await dfu.findAllDfuInterfaces();
 
-    // Filter to match DFU bootloader (0483:df11) AND normal-mode AIOC DFU runtime interface (1209:7388)
-    dfu_devices = dfu_devices.filter(
-      (d) =>
-        (d.device_.vendorId === 0x0483 && d.device_.productId === 0xdf11) ||
-        (d.device_.vendorId === 0x1209 && d.device_.productId === 0x7388)
-    );
+    // Match STM32 bootloader and verified AIOC runtime interfaces in either USB identity.
+    dfu_devices = dfu_devices.filter((d) => isAiocDfuInterface(d.device_, d.settings));
 
     if (dfu_devices.length === 0) {
       const rebooted = await trySoftwareRebootToDFU();
       if (rebooted) {
         logInfo('Scanning again for DFU bootloader...');
         dfu_devices = await dfu.findAllDfuInterfaces();
-        dfu_devices = dfu_devices.filter(
-          (d) =>
-            (d.device_.vendorId === 0x0483 && d.device_.productId === 0xdf11) ||
-            (d.device_.vendorId === 0x1209 && d.device_.productId === 0x7388)
-        );
+        dfu_devices = dfu_devices.filter((d) => isAiocDfuInterface(d.device_, d.settings));
       }
     }
 
@@ -1300,12 +1309,9 @@ async function connectDFU(isAutoRetry = false) {
     if (dfu_devices.length === 0) {
       logInfo('No active DFU device found. Requesting USB DFU device from user...');
       const rawUsbDevice = await navigator.usb.requestDevice({
-        filters: [
-          { vendorId: 0x0483, productId: 0xdf11 },
-          { vendorId: 0x1209, productId: 0x7388 },
-        ],
+        filters: [aiocBootId, ...aiocUsbIds],
       });
-      const interfaces = dfu.findDeviceDfuInterfaces(rawUsbDevice);
+      const interfaces = dfu.findDeviceDfuInterfaces(rawUsbDevice).filter((settings) => isAiocDfuInterface(rawUsbDevice, settings));
       if (interfaces.length === 0) {
         throw new dfu.DfuDeviceError('Selected device does not support USB DFU.');
       }
@@ -1328,7 +1334,7 @@ async function connectDFU(isAutoRetry = false) {
     } catch (error) {
       if (error.message.includes('Timeout opening USB device')) {
         let warningHtml = '';
-        if (selected_device.device_.vendorId === 0x1209) {
+        if (isAiocId(selected_device.device_)) {
           warningHtml = `
                         <strong>Windows Driver Issue Detected</strong>
                         <p>Your AIOC is in normal mode, but the browser is blocked trying to access its firmware update interface (Interface 6).</p>
