@@ -66,11 +66,28 @@
   ],
   "opentnc": [
     {
+      "version": "v8.4",
+      "tag": "V8.4",
+      "date": "December 27, 2026",
+      "isoDate": "2026-12-27",
+      "recommended": true,
+      "releaseUrl": "https://gitlab.com/davidplatt/opentnc",
+      "boards": {
+        "pico-w": "firmware/opentnc/OpenTNC-Pico-w-V8.4-20261227.uf2",
+        "na6d": "firmware/opentnc/OpenTNC-Pico-V8.4-20261227.uf2",
+        "pico": "firmware/opentnc/OpenTNC-Pico-V8.4-20261227.uf2",
+        "pico2-w": "firmware/opentnc/OpenTNC-Pico2-w-V8.4-20261227.uf2",
+        "pico2": "firmware/opentnc/OpenTNC-Pico2-V8.4-20261227.uf2",
+        "kf7psm": "firmware/opentnc/OpenTNC-KF7PSM-V8.4-20261227.uf2",
+        "blackpill": "firmware/opentnc/OpenTNC-BlackPill-V8.4-20261227.dfu"
+      }
+    },
+    {
       "version": "v8.3",
       "tag": "V8.3",
       "date": "December 2, 2026",
       "isoDate": "2026-12-02",
-      "recommended": true,
+      "recommended": false,
       "releaseUrl": "https://gitlab.com/davidplatt/opentnc",
       "boards": {
         "pico-w": "firmware/opentnc/OpenTNC-Pico-w-V8.3-20261202.uf2",
@@ -114,23 +131,6 @@
         "pico2": "firmware/opentnc/OpenTNC-Pico2-V8.1-20261107.uf2",
         "kf7psm": "firmware/opentnc/OpenTNC-KF7PSM-V8.1-20261107.uf2",
         "blackpill": "firmware/opentnc/OpenTNC-BlackPill-V8.1-20261107.dfu"
-      }
-    },
-    {
-      "version": "v8.0.2",
-      "tag": "V8.0.2",
-      "date": "November 1, 2026",
-      "isoDate": "2026-11-01",
-      "recommended": false,
-      "releaseUrl": "https://gitlab.com/davidplatt/opentnc",
-      "boards": {
-        "pico-w": "firmware/opentnc/OpenTNC-Pico-w-V8.0.2-20261031.uf2",
-        "na6d": "firmware/opentnc/OpenTNC-Pico-V8.0.2-20261031.uf2",
-        "pico": "firmware/opentnc/OpenTNC-Pico-V8.0.2-20261031.uf2",
-        "pico2-w": "firmware/opentnc/OpenTNC-Pico2-w-V8.0.2-20261101.uf2",
-        "pico2": "firmware/opentnc/OpenTNC-Pico2-V8.0.2-20261101.uf2",
-        "kf7psm": "firmware/opentnc/OpenTNC-KF7PSM-V8.0.2-20261031.uf2",
-        "blackpill": "firmware/opentnc/OpenTNC-BlackPill-V8.0.2-20261031.dfu"
       }
     },
     {
